@@ -4,19 +4,21 @@
 body{background:radial-gradient(circle at 50% 0,#3a0610,#050001 70%);min-height:100vh}
 #kg{max-width:420px;margin:40px auto;padding:24px 18px;text-align:center;background:#0a0001;border:2px solid #ff1736;border-radius:16px;box-shadow:0 0 24px #ff173688}
 #kg h1{font-family:'Black Ops One',sans-serif;color:#ff1736;font-size:30px;margin:0 0 16px;text-shadow:0 0 14px #ff1736}
-#kg input{width:100%}
 #kg a.ghost{display:block;margin-top:8px;text-decoration:none}
 #key{margin:14px 0;padding:16px 8px;font:700 24px monospace;color:#fff;background:#1c0206;border:2px dashed #ff1736;border-radius:10px;word-break:break-all;user-select:all}
 #kg .btn{width:100%;margin-top:8px}
 </style></head><body>
 <main><div id="kg"><h1>KEY GENERATOR</h1>
-<form id="f" novalidate><p>Only the admin can create redeem codes</p><input id="akey" type="password" placeholder="Admin secret key" aria-label="Admin secret key" autocomplete="current-password"><button class="btn">CREATE CODE</button><a class="ghost wide" href="/user-panel">Go to user panel</a></form>
-<div id="done" hidden><p>Your redeem code is ready</p><div id="key"></div><button type="button" class="btn" id="cp">COPY CODE</button><button type="button" class="ghost wide" id="back">Go to user panel</button></div>
+<div id="start"><p>Only the admin can create redeem codes</p><button type="button" class="btn" id="make">CREATE CODE</button><a class="ghost wide" href="/user-panel">Go to user panel</a></div>
+<div id="done" hidden><p>Your redeem code is ready</p><div id="key"></div><p id="left" role="status"></p><button type="button" class="btn" id="cp">COPY CODE</button><button type="button" class="ghost wide" id="back">Go to user panel</button></div>
 </div></main>
 <div id="msg" hidden><i></i><div><b></b><span></span></div><em></em></div>
 <script src="/app.js?v=9"></script><script>
-$('f').onsubmit=e=>{e.preventDefault();const key=$('akey').value.trim();
- if(!key)return invalid($('akey'),'Enter the admin key');
- run(async()=>{const d=await api('/api/key',{key});$('key').textContent=d.code;$('f').hidden=true;$('done').hidden=false})};
-$('cp').onclick=()=>copy($('key').textContent);$('back').onclick=()=>location.replace('/user-panel');
+let tick;const home=()=>location.replace('/user-panel');
+function countdown(){let n=5;const show=()=>$('left').textContent='Going to user panel in '+n+'…';show();
+ tick=setInterval(()=>{if(--n<1){clearInterval(tick);home()}else show()},1000)}
+$('make').onclick=()=>{$('make').disabled=true;run(async()=>{const d=await api('/api/key',{});$('key').textContent=d.code;$('start').hidden=true;$('done').hidden=false;countdown()}).then(()=>$('make').disabled=false)};
+// কপি হলে সাথে সাথে ইউজার প্যানেল; না হলে কাউন্টডাউন থামিয়ে এই পেজেই থাকবে
+$('cp').onclick=async()=>{clearInterval(tick);if(await copy($('key').textContent))home();else $('left').textContent='Copy failed. Press and hold the code to copy it.'};
+$('back').onclick=home;
 </script></body></html>

@@ -16,7 +16,7 @@ async function api(url,body){const o=body===undefined?{}:{method:'POST',headers:
  let r;try{r=await fetch(url,o)}catch(e){throw new Error("Can't reach the server. Is the bot running?")}
  const d=await r.json().catch(()=>({}));
  if(!r.ok){const x=new Error(d.error||'Something went wrong ('+r.status+')');x.status=r.status;throw x}return d}
-const run=async f=>{try{await f()}catch(e){say(e.message);if(e.status===401&&($('coins')||$('wipe')))setTimeout(()=>location.reload(),1500)}};
+const run=async f=>{try{await f()}catch(e){say(e.message);if(e.status===401&&($('coins')||$('wipe')||$('cp')))setTimeout(()=>location.reload(),1500)}};
 function draw(pick,label,remove){const q=$('search').value.trim().toLowerCase();
  const list=emotes.filter(e=>(cat==='all'||e.cat===cat)&&(e.name+' '+e.code).toLowerCase().includes(q));
  $('count').textContent=list.length;
@@ -35,5 +35,5 @@ async function shrink(file){try{
 function setup(redraw){for(const b of $('tabs').children)b.onclick=()=>{cat=b.dataset.c;for(const x of $('tabs').children)x.setAttribute('aria-pressed',x===b);redraw()};$('search').oninput=redraw}
 // ছবিতে চাপ দিলে ইমোট কোড কপি হয় (http তে clipboard না থাকলে পুরনো পদ্ধতি)
 async function copy(code){let ok=false;
- try{await navigator.clipboard.writeText(code);ok=true}catch(e){const t=el('textarea');t.value=code;document.body.append(t);t.select();ok=document.execCommand('copy');t.remove()}
- say(ok?'Code copied: '+code:'Could not copy the code',ok?'ok':'error')}
+ try{await navigator.clipboard.writeText(code);ok=true}catch(e){const t=el('textarea');t.value=code;t.readOnly=true;document.body.append(t);t.select();t.setSelectionRange(0,code.length);try{ok=document.execCommand('copy')}catch(x){}t.remove()}
+ say(ok?'Code copied: '+code:'Could not copy the code',ok?'ok':'error');return ok}
