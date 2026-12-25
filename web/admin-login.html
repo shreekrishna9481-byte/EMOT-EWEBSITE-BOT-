@@ -1,0 +1,13 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0a0203"><title>EMOTE BOT Admin Login</title>
+<link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css?v=103"></head><body>
+<main><form id="f" class="auth" novalidate><div class="hero"><div class="ring"><img src="/logo.png?v=6" alt="EMOTE BOT logo"></div></div>
+<div class="panel"><div class="box"><h2>ADMIN PANEL</h2>
+<input id="key" type="password" placeholder="Admin secret key" aria-label="Admin secret key" autocomplete="current-password">
+<button class="btn">OPEN ADMIN PANEL</button>
+<div class="center"><a class="link" href="/">Back</a></div></div></div></form></main>
+<div id="msg" hidden><i></i><div><b></b><span></span></div><em></em></div>
+<script src="/app.js?v=9"></script><script>
+$('f').onsubmit=e=>{e.preventDefault();const key=$('key').value.trim();
+ if(!key)return invalid($('key'),'Enter the admin key');
+ run(async()=>{location.href=(await api('/api/admin-login',{key})).url})};
+</script></body></html>

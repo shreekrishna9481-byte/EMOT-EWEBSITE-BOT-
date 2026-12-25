@@ -1,12 +1,29 @@
 """EMOTE BOT ওয়েব প্যানেল: বটের সাথে একই প্রসেসে চলে।"""
-import asyncio, hashlib, hmac, json, os, secrets, sqlite3, time
+import asyncio, hashlib, hmac, json, os, secrets, shutil, sqlite3, time
 from aiohttp import web
 from Crypto.Cipher import AES
 
 BASE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
-UP = os.path.join(BASE, "uploads")
+ROOT = os.path.dirname(BASE)
+# Railway volume (বা DATA_DIR) থাকলে ডাটা সেখানে থাকে, তাই রি-ডিপ্লয়ে মুছে যায় না
+DATA = os.environ.get("DATA_DIR") or os.environ.get("RAILWAY_VOLUME_MOUNT_PATH")
+
+def data_path(name, default_dir):
+    """ডাটা ফাইলের পথ। নতুন ভলিউমে প্রথমবার আগের ফাইলটা কপি হয়; থাকা ফাইলে হাত দেয় না।"""
+    old = os.path.join(default_dir, name)
+    if not DATA:
+        return old
+    os.makedirs(DATA, exist_ok=True)
+    new = os.path.join(DATA, name)
+    if not os.path.exists(new) and os.path.isfile(old):
+        shutil.copy2(old, new)
+    elif not os.path.exists(new) and os.path.isdir(old):
+        shutil.copytree(old, new)
+    return new
+
+UP = data_path("uploads", BASE)
 os.makedirs(UP, exist_ok=True)
-db = sqlite3.connect(os.path.join(BASE, "panel.db"))
+db = sqlite3.connect(data_path("panel.db", BASE))
 db.executescript("""
 CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY, salt BLOB, pw BLOB, team TEXT DEFAULT '', uids TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS emotes(id INTEGER PRIMARY KEY, code TEXT UNIQUE, name TEXT, img TEXT);
@@ -41,7 +58,7 @@ db.commit()
 
 # Existing emote records and uploaded images are preserved on startup.
 SECRET = secrets.token_bytes(32)          # রিস্টার্ট করলে আবার লগইন লাগবে
-KEY_FILE = os.path.join(BASE, "admin_key.txt")   # অ্যাডমিন লিংকের গোপন অংশ
+KEY_FILE = data_path("admin_key.txt", BASE)      # অ্যাডমিন লিংকের গোপন অংশ
 if not os.path.exists(KEY_FILE):
     with open(KEY_FILE, "w") as k:
         k.write(secrets.token_urlsafe(12))
@@ -51,7 +68,7 @@ MY_BOTS = {}                              # ওয়েবসাইট ইউ�
 SHARED_UIDS = set()                       # accounts.json এর UID, main.py থেকে ভরা হয়
 MAX_BOTS = 30                             # সার্ভারের ক্ষমতা অনুযায়ী বাড়ান/কমান
 start_bot = stop_bot = None               # main.py থেকে বসানো হয়
-PW_KEY_FILE = os.path.join(os.path.dirname(BASE), "bot_pw.key")   # ওয়েব ফোল্ডারের বাইরে
+PW_KEY_FILE = data_path("bot_pw.key", ROOT)     # ওয়েব ফোল্ডারের বাইরে
 if not os.path.exists(PW_KEY_FILE):
     with open(PW_KEY_FILE, "wb") as k:
         k.write(secrets.token_bytes(32))
@@ -474,10 +491,28 @@ def redirect(to):
         raise web.HTTPFound(to)
     return handler
 
+def is_local(req):
+    return req.remote == "127.0.0.1" and req.host.split(":")[0] in ("127.0.0.1", "localhost")
+
+async def admin_page(req):
+    # এই ফোন থেকে সরাসরি প্যানেল; বাইরে থেকে আগে গোপন কী দিতে হবে
+    return web.FileResponse(os.path.join(BASE, "admin.html" if is_local(req) else "admin-login.html"))
+
+async def admin_login(req):
+    key = "admin:" + client_ip(req)
+    recent = [t for t in tries.get(key, []) if time.time() - t < 60]
+    if len(recent) >= 5:
+        return err("Try again in 1 minute", 429)
+    tries[key] = recent + [time.time()]
+    given = str((await req.json()).get("key", "")).strip()
+    if not hmac.compare_digest(given.encode(), ADMIN_KEY.encode()):
+        return err("Wrong admin key", 401)
+    return web.json_response({"url": "/" + ADMIN_KEY + "/"})
+
 def local_only(handler):
-    # 8080 পোর্ট সবার জন্য খোলা, তাই অ্যাডমিন শুধু এই ফোন থেকে (127.0.0.1) খুলবে
+    # 8080 পোর্ট সবার জন্য খোলা, তাই অ্যাডমিন API শুধু এই ফোন থেকে (127.0.0.1) চলবে
     async def check(req):
-        if req.remote != "127.0.0.1" or req.host.split(":")[0] not in ("127.0.0.1", "localhost"):
+        if not is_local(req):
             raise web.HTTPNotFound()
         return await handler(req)
     return check
@@ -500,11 +535,16 @@ def make_app():
     app = base_app("", "index.html")
     app.router.add_get("/user-panel", page("index.html"))
     app.router.add_get("/account-panel", page("account.html"))
-    app.router.add_get("/admin-panel", local_only(page("admin.html")))
+    app.router.add_get("/admin-panel", admin_page)
+    app.router.add_post("/api/admin-login", admin_login)
     add_admin_api(app, "/admin-panel", local_only)
     # শেষে / দিলে বা পুরনো লিংকে গেলে নতুন লিংকে পাঠানো
     for old, new in (("/user-panel/", "/user-panel"), ("/account-panel/", "/account-panel"),
-                     ("/admin-panel/", "/admin-panel"), ("/account", "/account-panel")):
+                     ("/admin-panel/", "/admin-panel"), ("/index.html", "/"),
+                     ("/account", "/account-panel"), ("/account/", "/account-panel"), ("/account.html", "/account-panel"),
+                     ("/admin", "/admin-panel"), ("/admin/", "/admin-panel"), ("/admin.html", "/admin-panel"),
+                     ("/key", "/key-generator"), ("/key/", "/key-generator"), ("/key.html", "/key-generator"),
+                     ("/key-generator/", "/key-generator"), ("/favicon.ico", "/logo.png")):
         app.router.add_get(old, redirect(new))
     # পাবলিক ডোমেইনে একটাই পোর্ট, তাই গোপন লিংকের অ্যাডমিনও এখানে
     app.router.add_get("/" + ADMIN_KEY + "/", page("admin.html"))
@@ -542,7 +582,8 @@ async def start():
     port = int(os.environ.get("PORT", 8080))
     admin_port = int(os.environ.get("ADMIN_PORT", 8081))
     servers = [(make_app(), port)]
-    if admin_port != port:                # একই পোর্ট হলে আলাদা অ্যাডমিন সার্ভার লাগে না
+    # Railway-তে একটাই পাবলিক পোর্ট, অ্যাডমিনও মেইন সার্ভারে; আলাদা সার্ভার শুধু নিজের ফোন/PC-তে
+    if admin_port != port and not os.environ.get("RAILWAY_ENVIRONMENT_ID"):
         servers.append((make_admin_app(), admin_port))
     for app, p in servers:
         runner = web.AppRunner(app)
