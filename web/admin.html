@@ -40,6 +40,6 @@ async function optimize(){let n=0;for(const x of [...emotes]){try{
  const d=new FormData();d.set('code',x.code);d.set('name',x.name);d.set('cat',x.cat);d.set('img',small,'emote');
  await api('api/emotes',d);n++}catch(e){}}
  if(n){await load();say(n+' pictures made faster','ok')}}
-$('kgurl').textContent='শর্টলিংক বানানোর সময় destination দিন: '+location.origin.replace(':8081',':8080')+'/key-generator';
+$('kgurl').textContent='/key-generator থেকে কোড বানাতে অ্যাডমিন কী লাগে; সাধারণ ইউজার পারবে না।';
 load().then(optimize);
 </script></body></html>

@@ -312,25 +312,17 @@ async def save_link(req):
     db.commit()
     return admin_data()
 
-KEY_COOLDOWN = 60          # কোড ব্যবহার হওয়ার পর নতুন কোডের জন্য অপেক্ষা (সেকেন্ড)
-last_key = {}              # ইউজার/IP -> (কোড, কখন বানানো)
-
 async def get_key(req):
     raise web.HTTPFound(code_link() or "/key-generator")
 
 async def make_key(req):
-    who = user_of(req) or client_ip(req)
-    old = last_key.get(who)
-    if old:
-        if db.execute("SELECT 1 FROM coupons WHERE code=? AND used_by IS NULL", (old[0],)).fetchone():
-            return web.json_response({"code": old[0]})   # আগের অব্যবহৃত কোডই আবার দেখাবে
-        left = int(KEY_COOLDOWN - (time.time() - old[1]))
-        if left > 0:
-            return err(f"Next code in {left} seconds", 429)
+    """শুধু অ্যাডমিন কী দিলে নতুন রিডিম কোড বানায়।"""
+    bad = await check_admin_key(req)
+    if bad:
+        return bad
     code = "EB-" + secrets.token_hex(5).upper()
     db.execute("INSERT INTO coupons(code) VALUES(?)", (code,))
     db.commit()
-    last_key[who] = (code, time.time())
     return web.json_response({"code": code})
 
 def emote_list():
@@ -491,14 +483,34 @@ def redirect(to):
         raise web.HTTPFound(to)
     return handler
 
+ADMIN_SESSION = 12 * 3600      # অ্যাডমিন লগইন কতক্ষণ থাকবে (সেকেন্ড)
+
+def admin_sign(exp):
+    # ':' ইউজারনেমে থাকতে পারে না, তাই ইউজার কুকি দিয়ে অ্যাডমিন কুকি বানানো যায় না
+    return sign(f"admin:{exp}:{ADMIN_KEY}")
+
+def is_admin(req):
+    if is_local(req):
+        return True
+    try:
+        exp, sig = req.cookies.get("a", "").split(".")
+        return hmac.compare_digest(sig, admin_sign(exp)) and int(exp) > time.time()
+    except (ValueError, TypeError):
+        return False
+
 def is_local(req):
+    if os.environ.get("RAILWAY_ENVIRONMENT_ID"):
+        return False
     return req.remote == "127.0.0.1" and req.host.split(":")[0] in ("127.0.0.1", "localhost")
 
 async def admin_page(req):
-    # এই ফোন থেকে সরাসরি প্যানেল; বাইরে থেকে আগে গোপন কী দিতে হবে
-    return web.FileResponse(os.path.join(BASE, "admin.html" if is_local(req) else "admin-login.html"))
+    # এই ফোন থেকে সরাসরি প্যানেল; বাইরে থেকে আগে পাসওয়ার্ড দিয়ে লগইন
+    r = web.FileResponse(os.path.join(BASE, "admin.html" if is_admin(req) else "admin-login.html"))
+    r.headers["Cache-Control"] = "no-store"
+    return r
 
-async def admin_login(req):
+async def check_admin_key(req):
+    """অনুরোধের অ্যাডমিন কী যাচাই; ভুল হলে error রেসপন্স, ঠিক হলে None।"""
     key = "admin:" + client_ip(req)
     recent = [t for t in tries.get(key, []) if time.time() - t < 60]
     if len(recent) >= 5:
@@ -507,13 +519,23 @@ async def admin_login(req):
     given = str((await req.json()).get("key", "")).strip()
     if not hmac.compare_digest(given.encode(), ADMIN_KEY.encode()):
         return err("Wrong admin key", 401)
-    return web.json_response({"url": "/" + ADMIN_KEY + "/"})
+    return None
 
-def local_only(handler):
-    # 8080 পোর্ট সবার জন্য খোলা, তাই অ্যাডমিন API শুধু এই ফোন থেকে (127.0.0.1) চলবে
+async def admin_login(req):
+    bad = await check_admin_key(req)
+    if bad:
+        return bad
+    r = web.json_response({"url": "/admin-panel"})
+    exp = int(time.time()) + ADMIN_SESSION
+    r.set_cookie("a", f"{exp}.{admin_sign(exp)}", httponly=True, samesite="Strict", max_age=ADMIN_SESSION,
+                 secure=bool(os.environ.get("RAILWAY_ENVIRONMENT_ID")))
+    return r
+
+def admin_only(handler):
+    # অ্যাডমিন API: লগইন করা অ্যাডমিন বা এই ফোন (127.0.0.1) ছাড়া চলবে না
     async def check(req):
-        if not is_local(req):
-            raise web.HTTPNotFound()
+        if not is_admin(req):
+            return err("Please log in", 401)
         return await handler(req)
     return check
 
@@ -537,7 +559,7 @@ def make_app():
     app.router.add_get("/account-panel", page("account.html"))
     app.router.add_get("/admin-panel", admin_page)
     app.router.add_post("/api/admin-login", admin_login)
-    add_admin_api(app, "/admin-panel", local_only)
+    add_admin_api(app, "/admin-panel", admin_only)
     # শেষে / দিলে বা পুরনো লিংকে গেলে নতুন লিংকে পাঠানো
     for old, new in (("/user-panel/", "/user-panel"), ("/account-panel/", "/account-panel"),
                      ("/admin-panel/", "/admin-panel"), ("/index.html", "/"),
@@ -546,9 +568,6 @@ def make_app():
                      ("/key", "/key-generator"), ("/key/", "/key-generator"), ("/key.html", "/key-generator"),
                      ("/key-generator/", "/key-generator"), ("/favicon.ico", "/logo.png")):
         app.router.add_get(old, redirect(new))
-    # পাবলিক ডোমেইনে একটাই পোর্ট, তাই গোপন লিংকের অ্যাডমিনও এখানে
-    app.router.add_get("/" + ADMIN_KEY + "/", page("admin.html"))
-    add_key_admin(app, "/" + ADMIN_KEY)
     app.router.add_get("/key-generator", page("key.html"))
     app.router.add_get("/get-key", get_key)
     app.router.add_post("/api/key", make_key)
@@ -593,5 +612,4 @@ async def start():
     print(f"🌐 ইউজার সাইট:  http://সার্ভার-IP:{port}/user-panel")
     print(f"👤 অ্যাকাউন্ট:  http://127.0.0.1:{port}/account-panel")
     print(f"📱 এই ফোনে অ্যাডমিন: http://127.0.0.1:{port}/admin-panel")
-    shown = "<ADMIN_KEY>" if os.environ.get("ADMIN_KEY") else ADMIN_KEY
-    print(f"🛠 অ্যাডমিন লিংক:  /{shown}/")
+    print("🛠 অ্যাডমিন লিংক:  /admin-panel (পাসওয়ার্ড লাগবে)")
