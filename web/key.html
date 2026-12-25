@@ -1,0 +1,33 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0a0203"><title>KEY GENERATOR</title>
+<link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css?v=103">
+<style>
+body{background:radial-gradient(circle at 50% 0,#3a0610,#050001 70%);min-height:100vh}
+#kg{max-width:420px;margin:40px auto;padding:24px 18px;text-align:center;background:#0a0001;border:2px solid #ff1736;border-radius:16px;box-shadow:0 0 24px #ff173688}
+#kg h1{font-family:'Black Ops One',sans-serif;color:#ff1736;font-size:30px;margin:0 0 16px;text-shadow:0 0 14px #ff1736}
+#bar{height:12px;background:#1c0206;border:1px solid #ff1736;border-radius:8px;overflow:hidden;margin:16px 0}
+#bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#7a0717,#ff1736);animation:fill 5s linear forwards}
+@keyframes fill{to{width:100%}}
+#key{margin:14px 0;padding:16px 8px;font:700 24px monospace;color:#fff;background:#1c0206;border:2px dashed #ff1736;border-radius:10px;word-break:break-all;user-select:all}
+#kg .btn{width:100%;margin-top:8px}
+</style></head><body>
+<main><div id="kg"><h1>KEY GENERATOR</h1>
+<div id="wait"><p id="step">Verifying…</p><div id="bar"><i></i></div></div>
+<div id="done" hidden><p>Your redeem code is ready</p><div id="key"></div><button type="button" class="btn" id="cp">COPY CODE</button><button type="button" class="ghost wide" id="back">Go to user panel</button></div>
+</div></main>
+<div id="msg" hidden><i></i><div><b></b><span></span></div><em></em></div>
+<script src="/app.js?v=9"></script><script>
+const home=()=>location.replace('/user-panel');
+async function start(){
+ // রিফ্রেশ করলে ইউজার প্যানেলে ফেরত
+ if(performance.getEntriesByType('navigation')[0]?.type==='reload')return home();
+ const steps=['Verifying…','Checking your link…','Creating your code…'];let i=0;
+ const t=setInterval(()=>{$('step').textContent=steps[i=Math.min(i+1,2)]},1600);
+ await new Promise(r=>setTimeout(r,5000));clearInterval(t);
+ try{let d;
+  // সময় পূর্ণ না হলে error না দেখিয়ে অপেক্ষা করে আবার চাইবে
+  for(;;){try{d=await api('/api/key',{});break}catch(e){if(e.status!==429)throw e;$('step').textContent=e.message;await new Promise(r=>setTimeout(r,2000))}}
+  $('key').textContent=d.code;$('wait').hidden=true;$('done').hidden=false}
+ catch(e){$('step').textContent=e.message;$('bar').hidden=true;say(e.message);setTimeout(home,3000)}}
+$('cp').onclick=()=>copy($('key').textContent);$('back').onclick=home;
+start();
+</script></body></html>

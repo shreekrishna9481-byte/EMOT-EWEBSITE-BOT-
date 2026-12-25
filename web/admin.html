@@ -1,0 +1,45 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0a0203"><title>EMOTE BOT Admin</title>
+<link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css?v=103"></head><body>
+<nav><img src="/logo.png?v=6" alt="EMOTE BOT logo"><div class="brand"><span class="f">ADMIN PANEL</span><span class="status on">EMOTE BOT</span></div></nav><main>
+<img class="banner" src="/banner.jpg?v=6" width="1200" height="675" alt="EMOTE BOT Free Fire emote panel">
+<div class="panel"><div class="box"><h2>REDEEM CODES <span id="ccount" class="badge"></span></h2><div class="row"><input id="num" inputmode="numeric" value="1" aria-label="Number of codes"><button type="button" class="btn" id="make">CREATE CODES</button></div><textarea id="codes" readonly rows="6" placeholder="Unused codes appear here (20 coins each)" aria-label="Unused codes"></textarea><button type="button" class="ghost wide" id="copy">Copy all codes</button><input id="link" type="url" placeholder="GET REDEEM CODE link (https://t.me/...)" aria-label="Get code link"><p class="note" id="kgurl"></p><button type="button" class="btn" id="savelink">SAVE LINK</button></div></div>
+<div class="panel"><div class="box"><h2>MENU LINKS</h2><input id="lfree" type="url" placeholder="FREE REDEEM CODE link (https://...)" aria-label="Free redeem code link"><input id="lmoney" type="url" placeholder="FREE MONEY INCOME link (https://...)" aria-label="Free money income link"><button type="button" class="btn" id="savemenu">SAVE MENU LINKS</button></div></div>
+<div class="panel"><form id="f" class="box" novalidate><h2 id="ftitle">ADD EMOTE</h2><input name="code" inputmode="numeric" placeholder="Emote code (9 digits)" maxlength="9" aria-label="Emote code"><input name="name" placeholder="Emote name" maxlength="30" aria-label="Emote name">
+<select name="cat" aria-label="Category"><option value="all">All</option><option value="evo">Evo Max</option><option value="hot">Hot</option><option value="new">Upcoming</option></select>
+<label class="file"><input name="img" type="file" accept="image/png,image/jpeg,image/webp"><img id="preview" alt="" hidden><span id="fname">Tap to choose a picture</span></label>
+<button class="btn">SAVE EMOTE</button><div class="center"><button type="button" class="link" id="cancel" hidden>Cancel edit</button></div></form></div>
+<div class="panel"><div class="box"><h2>EMOTES <span id="count" class="badge"></span></h2><div id="tabs"><button type="button" class="tab" data-c="all" aria-pressed="true">All</button><button type="button" class="tab" data-c="evo" aria-pressed="false">Evo Max</button><button type="button" class="tab" data-c="hot" aria-pressed="false">Hot</button><button type="button" class="tab" data-c="new" aria-pressed="false">Upcoming</button></div><input id="search" type="search" placeholder="Search name or code" aria-label="Search emotes"><div id="grid"></div><button type="button" class="ghost wide" id="wipe">Delete all emotes</button></div></div></main>
+<div id="msg" hidden><i></i><div><b></b><span></span></div><em></em></div>
+<dialog id="ask"><form method="dialog" class="box"><h2>CONFIRM DELETE</h2><p id="asktext"></p><div class="row two"><button class="ghost" value="no">Cancel</button><button class="btn" value="yes">DELETE</button></div></form></dialog>
+<script src="/app.js?v=9"></script><script>
+const f=$('f').elements;let editing=null;
+function reset(){$('f').reset();editing=null;$('ftitle').textContent='ADD EMOTE';$('cancel').hidden=$('preview').hidden=true;$('fname').textContent='Tap to choose a picture'}
+function edit(e){reset();editing=e.code;f.code.value=e.code;f.name.value=e.name;f.cat.value=e.cat;$('ftitle').textContent='EDIT EMOTE';$('cancel').hidden=false;
+ $('preview').src='/uploads/'+e.img;$('preview').hidden=false;$('fname').textContent='Tap to change the picture (optional)';scrollTo({top:0,behavior:'smooth'})}
+function confirmThen(text,action){const d=$('ask');$('asktext').textContent=text;d.returnValue='';d.onclose=()=>{if(d.returnValue==='yes')run(action)};d.showModal()}
+const remove=e=>confirmThen('Delete "'+(e.name||e.code)+'"?',async()=>{await api('api/emotes/'+e.id+'/delete',{});if(editing===e.code)reset();say('Emote deleted','ok');await load()});
+const redraw=()=>draw(edit,'EDIT',remove);setup(redraw);
+const load=()=>run(async()=>{emotes=(await api('api/emotes')).emotes;redraw()});
+f.img.onchange=()=>{const x=f.img.files[0];if(!x)return;$('preview').src=URL.createObjectURL(x);$('preview').hidden=false;$('fname').textContent=x.name};
+$('cancel').onclick=reset;
+$('wipe').onclick=()=>{if(!emotes.length)return say('There are no emotes to delete');confirmThen('Delete all '+emotes.length+' emotes?',async()=>{await api('api/emotes/delete-all',{});reset();say('All emotes deleted','ok');await load()})};
+$('f').onsubmit=e=>{e.preventDefault();const code=f.code.value.trim(),file=f.img.files[0];
+ if(!/^\d{9}$/.test(code))return invalid(f.code,'Enter a 9-digit emote code');
+ if(!file&&!emotes.some(x=>x.code===code))return invalid($('fname').parentNode,'Choose a picture');
+ run(async()=>{const data=new FormData($('f'));if(!file)data.delete('img');else{const small=await shrink(file);if(small.size>8*1024*1024-10000)throw new Error('Image is too big (max 8 MB)');data.set('img',small,'emote')}await api('api/emotes',data);reset();say('Emote saved','ok');await load()})};
+const codes=(d,all)=>{$('codes').value=d.codes.join('\n');$('ccount').textContent=d.codes.length;if(all){$('link').value=d.link;$('lfree').value=d.menu.free;$('lmoney').value=d.menu.money}};
+run(async()=>codes(await api('api/coupons'),true));
+$('make').onclick=()=>run(async()=>{codes(await api('api/coupons',{count:Number($('num').value)}));say('Codes created','ok')});
+$('copy').onclick=()=>{$('codes').select();document.execCommand('copy');say('Codes copied','ok')};
+$('savelink').onclick=()=>run(async()=>{codes(await api('api/link',{link:$('link').value}),true);say('Link saved','ok')});
+$('savemenu').onclick=()=>run(async()=>{codes(await api('api/menu-links',{free:$('lfree').value.trim(),money:$('lmoney').value.trim()}),true);say('Links saved','ok')});
+// আগে যোগ করা বড় ছবি নিজে থেকেই ছোট হবে, আবার আপলোড করতে হবে না
+async function optimize(){let n=0;for(const x of [...emotes]){try{
+ const r=await fetch('/uploads/'+x.img);if(!r.ok)continue;const old=await r.blob();if(old.size<60000)continue;
+ const small=await shrink(old);if(small===old)continue;
+ const d=new FormData();d.set('code',x.code);d.set('name',x.name);d.set('cat',x.cat);d.set('img',small,'emote');
+ await api('api/emotes',d);n++}catch(e){}}
+ if(n){await load();say(n+' pictures made faster','ok')}}
+$('kgurl').textContent='শর্টলিংক বানানোর সময় destination দিন: '+location.origin.replace(':8081',':8080')+'/key-generator';
+load().then(optimize);
+</script></body></html>

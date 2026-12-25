@@ -1,0 +1,22 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0a0203"><title>ALL SERVER ACCOUNT</title>
+<link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css?v=103"></head><body>
+<main><form id="f" class="auth" novalidate><div class="panel"><div class="box"><h2>ALL SERVER ACCOUNT</h2>
+<input id="uid" inputmode="numeric" placeholder="Bot UID" aria-label="Bot UID" autocomplete="off">
+<input id="pw" type="password" placeholder="Bot password" aria-label="Bot password" autocomplete="new-password">
+<input id="owner" inputmode="numeric" placeholder="Your own game UID (owner)" aria-label="Owner UID" autocomplete="off">
+<div id="age" style="margin-top:9px;padding:13px 12px;background:#090002;border:1px solid var(--edge);border-left:4px solid var(--red)">Account age: …</div>
+<button class="btn">SAVE &amp; START BOT</button>
+<p class="note" id="status" role="status"></p>
+<p class="note">Use a separate bot (guest) account, not your main ID. The password is saved on this server so the bot can log in, and the account can be banned by the game.</p>
+<div class="center"><a class="link" href="/user-panel">Back</a></div></div></div></form></main>
+<div id="msg" hidden><i></i><div><b></b><span></span></div><em></em></div>
+<script src="/app.js?v=9"></script><script>
+const TEXT={none:'No bot added yet.',connecting:'Bot is logging in…',online:'Bot is online.',failed:'Login failed. Check the UID and password.',banned:'This bot account is banned.'};
+async function load(){try{const d=await api('/api/mybot');$('status').textContent=TEXT[d.status];$('age').textContent='Account age: '+(d.days??0)+' days';if(document.activeElement!==$('uid')&&!$('uid').value)$('uid').value=d.uid||'';if(!$('owner').value&&document.activeElement!==$('owner'))$('owner').value=d.owner||''}catch(e){if(e.status===401)location.href='/user-panel';else say(e.message)}}
+$('f').onsubmit=e=>{e.preventDefault();
+ if(!/^\d{5,20}$/.test($('uid').value.trim()))return invalid($('uid'),'Enter a valid bot UID');
+ if(!$('pw').value)return invalid($('pw'),'Enter the bot password');
+ if(!/^\d{5,12}$/.test($('owner').value.trim()))return invalid($('owner'),'Enter your own game UID');
+ run(async()=>{await api('/api/mybot',{uid:$('uid').value.trim(),password:$('pw').value,owner:$('owner').value.trim()});$('pw').value='';say('Bot is starting','ok');await load()})};
+load();setInterval(load,5000);
+</script></body></html>
