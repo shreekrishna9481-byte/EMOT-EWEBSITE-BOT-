@@ -161,6 +161,8 @@ tries = {}
 CATS = ("all", "evo", "hot", "new")
 COUPON_COINS = 20                         # একটা কুপনে কত কয়েন
 SIGNUP_COINS = 20                         # নতুন অ্যাকাউন্টে কত কয়েন
+JOIN_OFF = True                           # SEND (টিমে জয়েন করে ইমোট) আপাতত বন্ধ; চালু করতে False
+JOIN_OFF_MSG = "এই ফিচার এখন বন্ধ আছে"
 
 def err(msg, status=400):
     return web.json_response({"error": msg}, status=status)
@@ -343,6 +345,8 @@ async def play(req):
     name = user_of(req)
     if not name:
         return err("Please log in", 401)
+    if JOIN_OFF:
+        return err(JOIN_OFF_MSG, 503)
     d = await req.json()
     team = str(d.get("team", "")).strip()
     uids = [str(u).strip() for u in d.get("uids", []) if str(u).strip()][:4]
