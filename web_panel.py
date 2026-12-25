@@ -316,9 +316,12 @@ async def get_key(req):
     raise web.HTTPFound(code_link() or "/key-generator")
 
 async def make_key(req):
-    """শুধু লগইন করা অ্যাডমিন নতুন রিডিম কোড বানাতে পারে।"""
-    if not is_admin(req):
-        return err("Please log in", 401)
+    """পাসওয়ার্ড ছাড়াই নতুন রিডিম কোড; স্ক্রিপ্ট দিয়ে ঢালাও বানানো ঠেকাতে মিনিটে ৫টা।"""
+    key = "key:" + client_ip(req)
+    recent = [t for t in tries.get(key, []) if time.time() - t < 60]
+    if len(recent) >= 5:
+        return err("Try again in 1 minute", 429)
+    tries[key] = recent + [time.time()]
     code = "EB-" + secrets.token_hex(5).upper()
     db.execute("INSERT INTO coupons(code) VALUES(?)", (code,))
     db.commit()
@@ -520,12 +523,6 @@ async def check_admin_key(req):
         return err("Wrong admin key", 401)
     return None
 
-async def key_page(req):
-    # লগইন না থাকলে আগে অ্যাডমিন লগইন পেজ
-    r = web.FileResponse(os.path.join(BASE, "key.html" if is_admin(req) else "admin-login.html"))
-    r.headers["Cache-Control"] = "no-store"
-    return r
-
 async def admin_login(req):
     bad = await check_admin_key(req)
     if bad:
@@ -559,7 +556,7 @@ def add_key_admin(app, p):
     add_admin_api(app, p)
 
 def make_app():
-    app = base_app("", "index.html")
+    app = base_app("", "key.html")
     app.router.add_get("/user-panel", page("index.html"))
     app.router.add_get("/account-panel", page("account.html"))
     app.router.add_get("/admin-panel", admin_page)
@@ -573,7 +570,7 @@ def make_app():
                      ("/key", "/key-generator"), ("/key/", "/key-generator"), ("/key.html", "/key-generator"),
                      ("/key-generator/", "/key-generator"), ("/favicon.ico", "/logo.png")):
         app.router.add_get(old, redirect(new))
-    app.router.add_get("/key-generator", key_page)
+    app.router.add_get("/key-generator", page("key.html"))
     app.router.add_get("/get-key", get_key)
     app.router.add_post("/api/key", make_key)
     app.router.add_get("/api/state", state)
