@@ -45,7 +45,8 @@ KEY_FILE = os.path.join(BASE, "admin_key.txt")   # অ্যাডমিন ল�
 if not os.path.exists(KEY_FILE):
     with open(KEY_FILE, "w") as k:
         k.write(secrets.token_urlsafe(12))
-ADMIN_KEY = open(KEY_FILE).read().strip()
+# Railway-তে ADMIN_KEY ভ্যারিয়েবল দিলে সেটাই চলবে, ফাইলের কী বাতিল
+ADMIN_KEY = os.environ.get("ADMIN_KEY", "").strip() or open(KEY_FILE).read().strip()
 MY_BOTS = {}                              # ওয়েবসাইট ইউজার -> তার নিজের বট
 SHARED_UIDS = set()                       # accounts.json এর UID, main.py থেকে ভরা হয়
 MAX_BOTS = 30                             # সার্ভারের ক্ষমতা অনুযায়ী বাড়ান/কমান
@@ -168,6 +169,12 @@ def logged(name):
     r.set_cookie("s", f"{name}.{exp}.{sign(f'{name}.{exp}')}", httponly=True, samesite="Strict", max_age=7 * 86400)
     return r
 
+def client_ip(req):
+    # Railway-র প্রক্সির পেছনে req.remote প্রক্সির IP, আসল IP থাকে X-Real-IP হেডারে
+    if os.environ.get("RAILWAY_ENVIRONMENT_ID"):
+        return req.headers.get("X-Real-IP") or req.remote
+    return req.remote
+
 def device_of(req, d):
     """(ব্রাউজারে সেভ করা আইডিগুলো, ফোনের বৈশিষ্ট্যের হ্যাশ)"""
     ids = {str(x)[:64] for x in (d.get("device"), req.cookies.get("d")) if x}
@@ -180,21 +187,21 @@ def device_used(req, ids, fp):
     if any(db.execute("SELECT 1 FROM devices WHERE did=?", (i,)).fetchone() for i in ids):
         return True
     # ডেটা মুছে ফেললেও একই ফোন + একই নেটওয়ার্ক হলে ধরা পড়বে
-    return bool(db.execute("SELECT 1 FROM devices WHERE fp=? AND ip=?", (fp, req.remote)).fetchone())
+    return bool(db.execute("SELECT 1 FROM devices WHERE fp=? AND ip=?", (fp, client_ip(req))).fetchone())
 
 def remember(req, ids, fp, name):
     for i in ids:
-        if not db.execute("SELECT 1 FROM devices WHERE did=? AND fp=? AND ip=?", (i, fp, req.remote)).fetchone():
-            db.execute("INSERT INTO devices VALUES(?,?,?,?)", (i, fp, req.remote, name))
+        if not db.execute("SELECT 1 FROM devices WHERE did=? AND fp=? AND ip=?", (i, fp, client_ip(req))).fetchone():
+            db.execute("INSERT INTO devices VALUES(?,?,?,?)", (i, fp, client_ip(req), name))
     db.commit()
 
 async def auth(req):
     d = await req.json()
     name, pw = str(d.get("name", "")).strip().lower(), str(d.get("password", ""))
-    recent = [t for t in tries.get(req.remote, []) if time.time() - t < 60]
+    recent = [t for t in tries.get(client_ip(req), []) if time.time() - t < 60]
     if len(recent) >= 10:
         return err("Try again in 1 minute", 429)
-    tries[req.remote] = recent + [time.time()]
+    tries[client_ip(req)] = recent + [time.time()]
     if not (3 <= len(name) <= 20 and name.isascii() and name.isalnum()):
         return err("Username: 3-20 English letters or numbers")
     row = db.execute("SELECT salt,pw FROM users WHERE name=?", (name,)).fetchone()
@@ -295,7 +302,7 @@ async def get_key(req):
     raise web.HTTPFound(code_link() or "/key-generator")
 
 async def make_key(req):
-    who = user_of(req) or req.remote
+    who = user_of(req) or client_ip(req)
     old = last_key.get(who)
     if old:
         if db.execute("SELECT 1 FROM coupons WHERE code=? AND used_by IS NULL", (old[0],)).fetchone():
@@ -454,7 +461,7 @@ async def cache_images(req, res):
 def base_app(prefix, html):
     app = web.Application(middlewares=[guard], client_max_size=8 * 1024 * 1024)
     app.on_response_prepare.append(cache_images)
-    app.router.add_get(prefix + "/", page(html) if prefix else redirect("/user-panel"))
+    app.router.add_get(prefix + "/", page(html))
     app.router.add_get("/logo.png", page("logo.png"))
     app.router.add_get("/banner.jpg", page("banner.jpg"))
     app.router.add_get("/style.css", page("style.css"))
@@ -484,6 +491,11 @@ def add_admin_api(app, p, wrap=lambda h: h):
         ("POST", "/api/emotes/delete-all", delete_all)):
         app.router.add_route(method, p + path, wrap(handler))
 
+def add_key_admin(app, p):
+    """গোপন কী দেওয়া লিংকের অ্যাডমিন: /<কী>/"""
+    app.router.add_get(p, redirect(p + "/"))
+    add_admin_api(app, p)
+
 def make_app():
     app = base_app("", "index.html")
     app.router.add_get("/user-panel", page("index.html"))
@@ -494,6 +506,9 @@ def make_app():
     for old, new in (("/user-panel/", "/user-panel"), ("/account-panel/", "/account-panel"),
                      ("/admin-panel/", "/admin-panel"), ("/account", "/account-panel")):
         app.router.add_get(old, redirect(new))
+    # পাবলিক ডোমেইনে একটাই পোর্ট, তাই গোপন লিংকের অ্যাডমিনও এখানে
+    app.router.add_get("/" + ADMIN_KEY + "/", page("admin.html"))
+    add_key_admin(app, "/" + ADMIN_KEY)
     app.router.add_get("/key-generator", page("key.html"))
     app.router.add_get("/get-key", get_key)
     app.router.add_post("/api/key", make_key)
@@ -510,9 +525,6 @@ def make_admin_app():
     p = "/" + ADMIN_KEY
     app = base_app(p, "admin.html")
 
-    async def add_slash(req):
-        raise web.HTTPFound(p + "/")
-
     async def local_root(req):
         # শুধু এই ফোন থেকে (127.0.0.1) খুললে কী ছাড়াই প্যানেলে যাবে; বাইরে থেকে 404
         host = req.host.split(":")[0]
@@ -521,8 +533,7 @@ def make_admin_app():
         raise web.HTTPNotFound()
 
     app.router.add_get("/", local_root)
-    app.router.add_get(p, add_slash)
-    add_admin_api(app, p)
+    add_key_admin(app, p)
     return app
 
 async def start():
@@ -530,7 +541,10 @@ async def start():
         return
     port = int(os.environ.get("PORT", 8080))
     admin_port = int(os.environ.get("ADMIN_PORT", 8081))
-    for app, p in ((make_app(), port), (make_admin_app(), admin_port)):
+    servers = [(make_app(), port)]
+    if admin_port != port:                # একই পোর্ট হলে আলাদা অ্যাডমিন সার্ভার লাগে না
+        servers.append((make_admin_app(), admin_port))
+    for app, p in servers:
         runner = web.AppRunner(app)
         await runner.setup()
         await web.TCPSite(runner, "0.0.0.0", p).start()
@@ -538,4 +552,5 @@ async def start():
     print(f"🌐 ইউজার সাইট:  http://সার্ভার-IP:{port}/user-panel")
     print(f"👤 অ্যাকাউন্ট:  http://127.0.0.1:{port}/account-panel")
     print(f"📱 এই ফোনে অ্যাডমিন: http://127.0.0.1:{port}/admin-panel")
-    print(f"🛠 অ্যাডমিন সাইট: http://সার্ভার-IP:{admin_port}/{ADMIN_KEY}/")
+    shown = "<ADMIN_KEY>" if os.environ.get("ADMIN_KEY") else ADMIN_KEY
+    print(f"🛠 অ্যাডমিন লিংক:  /{shown}/")
