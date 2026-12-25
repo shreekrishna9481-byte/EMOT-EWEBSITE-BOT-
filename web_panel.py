@@ -312,25 +312,17 @@ async def save_link(req):
     db.commit()
     return admin_data()
 
-KEY_COOLDOWN = 60          # কোড ব্যবহার হওয়ার পর নতুন কোডের জন্য অপেক্ষা (সেকেন্ড)
-last_key = {}              # ইউজার/IP -> (কোড, কখন বানানো)
-
 async def get_key(req):
     raise web.HTTPFound(code_link() or "/key-generator")
 
 async def make_key(req):
-    who = user_of(req) or client_ip(req)
-    old = last_key.get(who)
-    if old:
-        if db.execute("SELECT 1 FROM coupons WHERE code=? AND used_by IS NULL", (old[0],)).fetchone():
-            return web.json_response({"code": old[0]})   # আগের অব্যবহৃত কোডই আবার দেখাবে
-        left = int(KEY_COOLDOWN - (time.time() - old[1]))
-        if left > 0:
-            return err(f"Next code in {left} seconds", 429)
+    """শুধু অ্যাডমিন কী দিলে নতুন রিডিম কোড বানায়।"""
+    bad = await check_admin_key(req)
+    if bad:
+        return bad
     code = "EB-" + secrets.token_hex(5).upper()
     db.execute("INSERT INTO coupons(code) VALUES(?)", (code,))
     db.commit()
-    last_key[who] = (code, time.time())
     return web.json_response({"code": code})
 
 def emote_list():
@@ -498,7 +490,8 @@ async def admin_page(req):
     # এই ফোন থেকে সরাসরি প্যানেল; বাইরে থেকে আগে গোপন কী দিতে হবে
     return web.FileResponse(os.path.join(BASE, "admin.html" if is_local(req) else "admin-login.html"))
 
-async def admin_login(req):
+async def check_admin_key(req):
+    """অনুরোধের অ্যাডমিন কী যাচাই; ভুল হলে error রেসপন্স, ঠিক হলে None।"""
     key = "admin:" + client_ip(req)
     recent = [t for t in tries.get(key, []) if time.time() - t < 60]
     if len(recent) >= 5:
@@ -507,7 +500,10 @@ async def admin_login(req):
     given = str((await req.json()).get("key", "")).strip()
     if not hmac.compare_digest(given.encode(), ADMIN_KEY.encode()):
         return err("Wrong admin key", 401)
-    return web.json_response({"url": "/" + ADMIN_KEY + "/"})
+    return None
+
+async def admin_login(req):
+    return await check_admin_key(req) or web.json_response({"url": "/" + ADMIN_KEY + "/"})
 
 def local_only(handler):
     # 8080 পোর্ট সবার জন্য খোলা, তাই অ্যাডমিন API শুধু এই ফোন থেকে (127.0.0.1) চলবে
