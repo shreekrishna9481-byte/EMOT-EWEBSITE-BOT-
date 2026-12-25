@@ -9,5 +9,5 @@
 <script src="/app.js?v=9"></script><script>
 $('f').onsubmit=e=>{e.preventDefault();const key=$('key').value.trim();
  if(!key)return invalid($('key'),'Enter the admin key');
- run(async()=>{location.href=(await api('/api/admin-login',{key})).url})};
+ run(async()=>{await api('/api/admin-login',{key});location.reload()})};
 </script></body></html>
