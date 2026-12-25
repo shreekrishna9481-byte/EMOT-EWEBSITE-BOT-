@@ -16,7 +16,7 @@ async function api(url,body){const o=body===undefined?{}:{method:'POST',headers:
  let r;try{r=await fetch(url,o)}catch(e){throw new Error("Can't reach the server. Is the bot running?")}
  const d=await r.json().catch(()=>({}));
  if(!r.ok){const x=new Error(d.error||'Something went wrong ('+r.status+')');x.status=r.status;throw x}return d}
-const run=async f=>{try{await f()}catch(e){say(e.message);if(e.status===401&&($('coins')||$('wipe')||$('cp')))setTimeout(()=>location.reload(),1500)}};
+const run=async f=>{try{await f()}catch(e){say(e.message);if(e.status===401&&($('coins')||$('wipe')))setTimeout(()=>location.reload(),1500)}};
 function draw(pick,label,remove){const q=$('search').value.trim().toLowerCase();
  const list=emotes.filter(e=>(cat==='all'||e.cat===cat)&&(e.name+' '+e.code).toLowerCase().includes(q));
  $('count').textContent=list.length;
