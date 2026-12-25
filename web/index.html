@@ -22,6 +22,7 @@ let coins=0,link='',menu={};
 function setOnline(o){document.querySelector('[data-go=account]').classList.toggle('on',!!o);$('account').classList.toggle('on',!!o);$('account').title=o?'Bot online':'Bot offline'}
 function setCoins(n){coins=n;$('coins').textContent=n;document.body.classList.toggle('broke',n<1)}
 async function play(code){
+ return say('এই ফিচার এখন বন্ধ আছে'); // SEND আপাতত বন্ধ (web_panel.py এর JOIN_OFF সহ)
  if(busy)return;if(coins<1)return say('No coins left. Redeem a code to continue.');const team=$('team').value.trim();
  if(!/^\d+$/.test(team))return invalid($('team'),'Enter your team code first');
  const filled=uids().filter(x=>x.value.trim());
